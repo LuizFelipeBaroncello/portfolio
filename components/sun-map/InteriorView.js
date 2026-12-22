@@ -1,10 +1,8 @@
-import { useState, useCallback } from 'react'
+import { useState, useCallback, useMemo } from 'react'
 import dynamic from 'next/dynamic'
 import { formatTimeFromMinutes } from '../../lib/sun-calc-utils'
 import {
-  latlngToLocalMeters,
   getWallSegments,
-  computeWindowRect,
   sunFacesWall,
 } from '../../lib/sun-ray-utils'
 
@@ -16,6 +14,23 @@ const DEFAULT_WINDOW = {
   width: 2.0,
   height: 1.5,
 }
+
+// The interior is a representative square room, not the real footprint
+const ROOM_SIZE = 6
+const MAX_ROOM_HEIGHT = 3
+const MIN_ROOM_HEIGHT = 2.6
+const ROOM_COORDS = [
+  { x: -ROOM_SIZE / 2, z: -ROOM_SIZE / 2 },
+  { x: ROOM_SIZE / 2, z: -ROOM_SIZE / 2 },
+  { x: ROOM_SIZE / 2, z: ROOM_SIZE / 2 },
+  { x: -ROOM_SIZE / 2, z: ROOM_SIZE / 2 },
+]
+
+// Shown until the user saves their own windows: two on the north wall
+const INITIAL_WINDOWS = [
+  { ...DEFAULT_WINDOW, wallIndex: 2, offsetX: 0.28, width: 1.6 },
+  { ...DEFAULT_WINDOW, wallIndex: 2, offsetX: 0.7, width: 1.6 },
+]
 
 export default function InteriorView({
   building,
@@ -61,31 +76,27 @@ export default function InteriorView({
   formatDateISO,
 }) {
   const [selectedWallIndex, setSelectedWallIndex] = useState(null)
-  const [windowConfigs, setWindowConfigs] = useState(() => building.windows || [])
+  const [windowConfigs, setWindowConfigs] = useState(() => building.windows || INITIAL_WINDOWS)
   const [hideNearWalls, setHideNearWalls] = useState(true)
 
   // Wall modifications: { [wallIndex]: { lengthDelta, offsetDelta } }
   const [wallMods, setWallMods] = useState({})
 
-  // Convert building to local meters (used only for centroid when saving)
-  const { centroid } = latlngToLocalMeters(
-    building.coordinates,
-    building.coordinates[0][1]
-  )
-
-  // Interior is always rendered as a fixed 5m x 5m square room
-  const ROOM_SIZE = 15
-  const half = ROOM_SIZE / 2
-  const localCoords = [
-    { x: -half, z: -half },
-    { x:  half, z: -half },
-    { x:  half, z:  half },
-    { x: -half, z:  half },
-  ]
-  const walls = getWallSegments(localCoords, building.height)
+  const roomHeight = Math.max(MIN_ROOM_HEIGHT, Math.min(building.height, MAX_ROOM_HEIGHT))
+  const walls = useMemo(() => getWallSegments(ROOM_COORDS, roomHeight), [roomHeight])
 
   const addWindow = (wallIndex) => {
-    setWindowConfigs((prev) => [...prev, { ...DEFAULT_WINDOW, wallIndex }])
+    setWindowConfigs((prev) => {
+      // Prefer a spot that is not taken by another window of the same wall
+      const isFree = (offsetX) =>
+        !prev.some(
+          (w) =>
+            w.wallIndex === wallIndex &&
+            Math.abs(w.offsetX - offsetX) * ROOM_SIZE < (w.width + DEFAULT_WINDOW.width) / 2
+        )
+      const offsetX = [0.5, 0.2, 0.8].find(isFree) ?? DEFAULT_WINDOW.offsetX
+      return [...prev, { ...DEFAULT_WINDOW, wallIndex, offsetX }]
+    })
   }
 
   const updateWindow = (index, key, value) => {
@@ -108,9 +119,8 @@ export default function InteriorView({
   }, [])
 
   const handleSave = () => {
-    // Convert modified local coords back to latlng and update building
-    const newCoords = localMetersToLatlng(localCoords, centroid)
-    onUpdateBuilding({ ...building, windows: windowConfigs, coordinates: newCoords })
+    // Only the windows belong to the building: its footprint must stay as drawn
+    onUpdateBuilding({ ...building, windows: windowConfigs })
   }
 
   const selectedWallWindows = windowConfigs
@@ -142,11 +152,9 @@ export default function InteriorView({
       <div className="sm-interior-body">
         <div className="sm-interior-canvas-wrap">
           <IsometricScene
-            localCoords={localCoords}
             walls={walls}
             windowConfigs={windowConfigs}
             sunPos={sunPos}
-            buildingHeight={building.height}
             hideNearWalls={hideNearWalls}
           />
           <div className="sm-interior-canvas-hint">
@@ -265,7 +273,7 @@ export default function InteriorView({
                     <input
                       type="range"
                       min="0.3"
-                      max={building.height - 1}
+                      max={(roomHeight - 0.4).toFixed(1)}
                       step="0.1"
                       value={wc.offsetY}
                       onChange={(e) => updateWindow(wc._idx, 'offsetY', parseFloat(e.target.value))}
@@ -569,18 +577,4 @@ function applyWallMods(baseCoords, wallMods) {
   }
 
   return coords
-}
-
-/**
- * Convert local meter coordinates back to [lng, lat] arrays.
- */
-function localMetersToLatlng(localCoords, centroid) {
-  const DEG2RAD = Math.PI / 180
-  const METERS_PER_DEG_LAT = 111320
-  const metersPerDegLng = METERS_PER_DEG_LAT * Math.cos(centroid.lat * DEG2RAD)
-
-  return localCoords.map((p) => [
-    centroid.lng + p.x / metersPerDegLng,
-    centroid.lat + p.z / METERS_PER_DEG_LAT,
-  ])
 }

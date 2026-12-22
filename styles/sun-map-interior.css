@@ -123,6 +123,39 @@
   overflow: hidden;
 }
 
+.sm-iso-stage {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+}
+
+.sm-iso-compass {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  width: 64px;
+  height: 64px;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.sm-iso-compass circle {
+  fill: rgba(20, 22, 30, 0.45);
+  stroke: rgba(255, 255, 255, 0.35);
+}
+
+.sm-iso-compass path {
+  fill: var(--accent-orange, #fb923c);
+}
+
+.sm-iso-compass text {
+  fill: var(--accent-orange, #fb923c);
+  font: 700 11px var(--font-main);
+  text-anchor: middle;
+  dominant-baseline: central;
+}
+
 .sm-interior-canvas-hint {
   position: absolute;
   bottom: 12px;
