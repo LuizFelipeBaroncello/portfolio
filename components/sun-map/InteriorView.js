@@ -19,6 +19,7 @@ const DEFAULT_WINDOW = {
 const ROOM_SIZE = 6
 const MAX_ROOM_HEIGHT = 3
 const MIN_ROOM_HEIGHT = 2.6
+const MIN_SUN_REACH = 0.25 // meters; less than this stays within the wall thickness
 const ROOM_COORDS = [
   { x: -ROOM_SIZE / 2, z: -ROOM_SIZE / 2 },
   { x: ROOM_SIZE / 2, z: -ROOM_SIZE / 2 },
@@ -26,10 +27,14 @@ const ROOM_COORDS = [
   { x: -ROOM_SIZE / 2, z: ROOM_SIZE / 2 },
 ]
 
-// Shown until the user saves their own windows: two on the north wall
+// Shown until the user saves their own windows: north, east and west, so
+// the sun comes in all year. Around the southern summer solstice it rises and
+// sets south of the east-west line and never reaches far through a north window.
 const INITIAL_WINDOWS = [
   { ...DEFAULT_WINDOW, wallIndex: 2, offsetX: 0.28, width: 1.6 },
   { ...DEFAULT_WINDOW, wallIndex: 2, offsetX: 0.7, width: 1.6 },
+  { ...DEFAULT_WINDOW, wallIndex: 1, offsetX: 0.5 },
+  { ...DEFAULT_WINDOW, wallIndex: 3, offsetX: 0.22, width: 1.4 },
 ]
 
 export default function InteriorView({
@@ -132,9 +137,24 @@ export default function InteriorView({
     ? wallMods[selectedWallIndex] || { lengthDelta: 0, offsetDelta: 0 }
     : null
 
-  const hasDirectSun = windowConfigs.some((wc) =>
-    sunFacesWall(sunPos.azimuth, sunPos.altitude, walls[wc.wallIndex].normal)
-  )
+  const sunlitWalls = walls.filter((w) => sunFacesWall(sunPos.azimuth, sunPos.altitude, w.normal))
+  // How far past the glass the light gets, measured from the top of the window
+  const hasDirectSun = windowConfigs.some((wc) => {
+    const wall = sunlitWalls.find((w) => w.wallIndex === wc.wallIndex)
+    if (!wall) return false
+    const azimuth = (sunPos.azimuth * Math.PI) / 180
+    const facing = Math.sin(azimuth) * wall.normal.x + Math.cos(azimuth) * wall.normal.z
+    const top = Math.min(wc.offsetY + wc.height, roomHeight)
+    return (top / Math.tan((sunPos.altitude * Math.PI) / 180)) * facing > MIN_SUN_REACH
+  })
+  const sunNote =
+    sunPos.altitude <= 0
+      ? 'O sol esta abaixo do horizonte.'
+      : sunlitWalls.some((w) => windowConfigs.some((wc) => wc.wallIndex === w.wallIndex))
+        ? 'O sol bate nas janelas, mas em um angulo que quase nao entra no quarto.'
+        : `Nenhuma janela recebe sol agora. Ele bate em: ${sunlitWalls
+            .map((w) => w.midLabel)
+            .join(' e ')}. Use o + para abrir uma janela.`
 
   const sliderPercent = (currentMinutes / 1440) * 100
 
@@ -188,7 +208,7 @@ export default function InteriorView({
               <span className="sm-interior-sun-swatch" aria-hidden="true" />
             </label>
             {highlightSun && !hasDirectSun && (
-              <p className="sm-interior-sun-note">Nenhuma janela recebe sol direto neste horario.</p>
+              <p className="sm-interior-sun-note">{sunNote}</p>
             )}
           </div>
 
