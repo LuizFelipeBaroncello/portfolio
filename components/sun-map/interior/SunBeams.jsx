@@ -6,7 +6,7 @@ import { sunFacesWall } from '../../../lib/sun-ray-utils'
  * Faint volumetric shaft from each sunlit window to where the light lands.
  * The light itself (floor, walls, furniture) comes from the shadow map.
  */
-export default function SunBeams({ walls, windows, sunPos, sunDirection, color, strength, halfRoom }) {
+export default function SunBeams({ walls, windows, sunPos, sunDirection, color, strength, halfRoom, highlight }) {
   const geometry = useMemo(() => {
     const position = []
     // Ray from a window corner to the first room surface it meets
@@ -57,7 +57,7 @@ export default function SunBeams({ walls, windows, sunPos, sunDirection, color, 
       <meshBasicMaterial
         color={color}
         transparent
-        opacity={0.045 * strength}
+        opacity={(highlight ? 0.065 : 0.045) * strength}
         side={THREE.DoubleSide}
         depthWrite={false}
       />

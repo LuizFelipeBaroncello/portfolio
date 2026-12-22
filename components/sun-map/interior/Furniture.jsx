@@ -182,10 +182,10 @@ function Lamp({ x, z, glow }) {
   }, [])
   return (
     <group position={[x, 0.555, z]}>
-      <mesh geometry={base} castShadow>
+      <mesh geometry={base} castShadow receiveShadow>
         <meshStandardMaterial color="#4a3338" roughness={0.3} metalness={0.3} />
       </mesh>
-      <mesh position={[0, 0.41, 0]} castShadow>
+      <mesh position={[0, 0.41, 0]} castShadow receiveShadow>
         <cylinderGeometry args={[0.115, 0.14, 0.21, 40, 1, true]} />
         <meshStandardMaterial
           color="#e6d6c0"
@@ -271,7 +271,7 @@ function Desk() {
       {/* Books and mug */}
       <Box size={[0.2, 0.035, 0.27]} position={[-0.55, 0.776, 0]} rotation={[0, 0.2, 0]} color="#a8402f" />
       <Box size={[0.18, 0.03, 0.25]} position={[-0.55, 0.809, 0]} rotation={[0, -0.1, 0]} color="#e2d8c6" />
-      <mesh position={[0.42, 0.805, 0.1]} castShadow>
+      <mesh position={[0.42, 0.805, 0.1]} castShadow receiveShadow>
         <cylinderGeometry args={[0.04, 0.036, 0.095, 24]} />
         <meshStandardMaterial color="#f0ece4" roughness={0.3} />
       </mesh>

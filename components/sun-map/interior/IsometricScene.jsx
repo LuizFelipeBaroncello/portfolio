@@ -7,6 +7,7 @@ import RoomShell, { WallMesh } from './RoomGeometry'
 import { WindowMesh } from './WindowMeshes'
 import Furniture, { Lamps, Painting, PAINTING } from './Furniture'
 import SunBeams from './SunBeams'
+import SunHighlight, { HIGHLIGHT_COLOR } from './SunHighlight'
 import useIsometricControls from './useIsometricControls'
 
 const ELEVATION_ANGLE = 35.264 * (Math.PI / 180) // true isometric
@@ -129,7 +130,7 @@ function Wall({ wall, windows, mode }) {
  * (x = east, z = north) and are mirrored here into three.js space, where
  * z = south keeps the compass directions the right way round.
  */
-export default function IsometricScene({ walls: planWalls, windowConfigs, sunPos, hideNearWalls = true }) {
+export default function IsometricScene({ walls: planWalls, windowConfigs, sunPos, hideNearWalls = true, highlightSun = false }) {
   const controls = useIsometricControls()
   const roomSize = planWalls[0].length
   const roomHeight = planWalls[0].height
@@ -224,9 +225,15 @@ export default function IsometricScene({ walls: planWalls, windowConfigs, sunPos
           windows={windows}
           sunPos={sunPos}
           sunDirection={sunDirection}
-          color={atmosphere.sunColor}
+          color={highlightSun ? HIGHLIGHT_COLOR : atmosphere.sunColor}
           strength={direct}
           halfRoom={roomSize / 2}
+          highlight={highlightSun}
+        />
+        <SunHighlight
+          strength={highlightSun ? smoothstep(sunPos.altitude, 0, 2) : 0}
+          halfRoom={roomSize / 2}
+          height={roomHeight}
         />
       </Canvas>
 

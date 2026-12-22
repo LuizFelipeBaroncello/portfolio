@@ -78,6 +78,7 @@ export default function InteriorView({
   const [selectedWallIndex, setSelectedWallIndex] = useState(null)
   const [windowConfigs, setWindowConfigs] = useState(() => building.windows || INITIAL_WINDOWS)
   const [hideNearWalls, setHideNearWalls] = useState(true)
+  const [highlightSun, setHighlightSun] = useState(true)
 
   // Wall modifications: { [wallIndex]: { lengthDelta, offsetDelta } }
   const [wallMods, setWallMods] = useState({})
@@ -131,6 +132,10 @@ export default function InteriorView({
     ? wallMods[selectedWallIndex] || { lengthDelta: 0, offsetDelta: 0 }
     : null
 
+  const hasDirectSun = windowConfigs.some((wc) =>
+    sunFacesWall(sunPos.azimuth, sunPos.altitude, walls[wc.wallIndex].normal)
+  )
+
   const sliderPercent = (currentMinutes / 1440) * 100
 
   return (
@@ -156,6 +161,7 @@ export default function InteriorView({
             windowConfigs={windowConfigs}
             sunPos={sunPos}
             hideNearWalls={hideNearWalls}
+            highlightSun={highlightSun}
           />
           <div className="sm-interior-canvas-hint">
             Clique para girar 90&deg; &middot; Arraste para girar livre &middot; Scroll para zoom
@@ -172,6 +178,18 @@ export default function InteriorView({
               />
               <span>Esconder paredes proximas</span>
             </label>
+            <label className="sm-interior-toggle">
+              <input
+                type="checkbox"
+                checked={highlightSun}
+                onChange={(e) => setHighlightSun(e.target.checked)}
+              />
+              <span>Destacar sol direto</span>
+              <span className="sm-interior-sun-swatch" aria-hidden="true" />
+            </label>
+            {highlightSun && !hasDirectSun && (
+              <p className="sm-interior-sun-note">Nenhuma janela recebe sol direto neste horario.</p>
+            )}
           </div>
 
           <div className="sm-interior-section">
