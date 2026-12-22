@@ -149,6 +149,28 @@ export function getWallSegments(localCoords: Point2D[], buildingHeight: number):
 }
 
 /**
+ * Fit a window inside its wall, keeping a margin of masonry on every side.
+ * Shrinks it only when it is larger than the wall; otherwise just moves it.
+ */
+export function clampWindowToWall<T extends WindowConfig>(windowConfig: T, wall: Wall, margin = 0.1): T {
+  const width = Math.min(windowConfig.width, wall.length - 2 * margin)
+  const height = Math.min(windowConfig.height, wall.height - 2 * margin)
+  const clamp = (v: number, min: number, max: number) => Math.max(min, Math.min(max, v))
+  const center = clamp(
+    windowConfig.offsetX * wall.length,
+    margin + width / 2,
+    wall.length - margin - width / 2
+  )
+  return {
+    ...windowConfig,
+    width,
+    height,
+    offsetX: center / wall.length,
+    offsetY: clamp(windowConfig.offsetY, margin, wall.height - margin - height),
+  }
+}
+
+/**
  * Compute the 4 corner points of a window on a wall in 3D.
  * windowConfig: { offsetX (0-1), offsetY (meters from floor), width (m), height (m) }
  */

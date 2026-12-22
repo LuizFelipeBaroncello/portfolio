@@ -3,6 +3,7 @@ import {
   getPolygonOrientation,
   getWallSegments,
   computeWindowRect,
+  clampWindowToWall,
   computeSunRayPatch,
   sunFacesWall,
   projectPoint,
@@ -142,6 +143,30 @@ describe('sun-ray-utils', () => {
         expect(typeof result.y).toBe('number')
         expect(typeof result.depth).toBe('number')
       }
+    })
+  })
+
+  describe('clampWindowToWall', () => {
+    const [wall] = getWallSegments(
+      [{ x: -3, z: -3 }, { x: 3, z: -3 }, { x: 3, z: 3 }, { x: -3, z: 3 }],
+      3
+    )
+
+    it('should leave a window that already fits untouched', () => {
+      const w = { offsetX: 0.5, offsetY: 1, width: 2, height: 1.5 }
+      expect(clampWindowToWall(w, wall)).toEqual(w)
+    })
+
+    it('should pull a window saved too high or too far aside back into the wall', () => {
+      const w = clampWindowToWall({ offsetX: 0.95, offsetY: 12, width: 2, height: 1.5 }, wall)
+      expect(w.offsetY + w.height).toBeCloseTo(2.9)
+      expect(w.offsetX * wall.length + w.width / 2).toBeCloseTo(5.9)
+    })
+
+    it('should shrink a window larger than the wall', () => {
+      const w = clampWindowToWall({ offsetX: 0.5, offsetY: 0, width: 20, height: 9 }, wall)
+      expect(w.width).toBeCloseTo(5.8)
+      expect(w.height).toBeCloseTo(2.8)
     })
   })
 

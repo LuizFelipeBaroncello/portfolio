@@ -1,56 +1,126 @@
-import { useMemo } from 'react'
+import { useEffect, useMemo } from 'react'
 import * as THREE from 'three'
-import { computeWindowRect } from '../../../lib/sun-ray-utils'
+import { WALL_THICKNESS } from './RoomGeometry'
 
-function WindowPane({ wall, windowConfig }) {
-  const { geometry, position, rotationY } = useMemo(() => {
-    const rect = computeWindowRect(wall, windowConfig)
-    // rect: [bottomLeft, bottomRight, topRight, topLeft] in 3D
+const FRAME = 0.06
+const MUNTIN = 0.03
+const PANE_SIZE = 0.5 // target size of each glass pane, in meters
+const CURTAIN_WIDTH = 0.34
 
-    // Build geometry in wall-local space
-    const geo = new THREE.BufferGeometry()
-    const vertices = new Float32Array([
-      rect[0].x, rect[0].y, rect[0].z,
-      rect[1].x, rect[1].y, rect[1].z,
-      rect[2].x, rect[2].y, rect[2].z,
-      rect[0].x, rect[0].y, rect[0].z,
-      rect[2].x, rect[2].y, rect[2].z,
-      rect[3].x, rect[3].y, rect[3].z,
-    ])
-    geo.setAttribute('position', new THREE.BufferAttribute(vertices, 3))
-    geo.computeVertexNormals()
-
-    return { geometry: geo, position: [0, 0, 0], rotationY: 0 }
-  }, [wall, windowConfig])
-
+function Bar({ position, size, ghost }) {
   return (
-    <group position={position} rotation={[0, rotationY, 0]}>
-      {/* Glass pane */}
-      <mesh geometry={geometry}>
-        <meshLambertMaterial
-          color="#87CEFA"
-          transparent
-          opacity={0.25}
-          side={THREE.DoubleSide}
-        />
-      </mesh>
-      {/* Frame outline */}
-      <lineSegments>
-        <edgesGeometry args={[geometry]} />
-        <lineBasicMaterial color="#5a8aaa" transparent opacity={0.5} />
-      </lineSegments>
-    </group>
+    <mesh position={position} castShadow receiveShadow={!ghost}>
+      <boxGeometry args={size} />
+      <meshStandardMaterial
+        key={ghost ? 'ghost' : 'solid'}
+        color="#1d1d20"
+        roughness={0.45}
+        metalness={0.3}
+        transparent={ghost}
+        opacity={ghost ? 0.3 : 1}
+        depthWrite={!ghost}
+      />
+    </mesh>
   )
 }
 
-export default function WindowMeshes({ walls, windowConfigs }) {
+function Curtain({ x, height }) {
+  const geometry = useMemo(() => {
+    const geo = new THREE.PlaneGeometry(CURTAIN_WIDTH, height, 72, 6)
+    const pos = geo.attributes.position
+    for (let i = 0; i < pos.count; i++) {
+      const u = pos.getX(i) / CURTAIN_WIDTH + 0.5
+      const drop = 0.5 - pos.getY(i) / height
+      // Pleats open up slightly towards the hem
+      const depth = 0.028 + drop * 0.014
+      pos.setZ(i, Math.sin(u * Math.PI * 12 + Math.sin(drop * 3) * 0.4) * depth)
+    }
+    geo.computeVertexNormals()
+    return geo
+  }, [height])
+  useEffect(() => () => geometry.dispose(), [geometry])
+
+  return (
+    <mesh geometry={geometry} position={[x, 0.03 + height / 2, -0.09]} castShadow receiveShadow>
+      <meshStandardMaterial color="#3b3d4d" roughness={0.95} side={THREE.DoubleSide} />
+    </mesh>
+  )
+}
+
+/** Frame, muntins, glass and curtains of one window, in wall-local space. */
+export function WindowMesh({ wall, windowConfig, otherWindows, mode }) {
+  const { width, height, offsetY } = windowConfig
+  const cx = windowConfig.offsetX * wall.length
+  const cy = offsetY + height / 2
+  const z = WALL_THICKNESS / 2
+  const ghost = mode !== 'solid'
+
+  const columns = Math.max(1, Math.round(width / PANE_SIZE))
+  const rows = Math.max(1, Math.round(height / PANE_SIZE))
+
+  // A curtain only exists where it fits: inside the wall and off other windows
+  const curtains = [-1, 1]
+    .map((dir) => cx + dir * (width / 2 + CURTAIN_WIDTH / 2 - 0.04))
+    .filter((x) => {
+      const x0 = x - CURTAIN_WIDTH / 2
+      const x1 = x + CURTAIN_WIDTH / 2
+      if (x0 < 0.02 || x1 > wall.length - 0.02) return false
+      return !otherWindows.some((o) => {
+        const center = o.offsetX * wall.length
+        return x1 > center - o.width / 2 && x0 < center + o.width / 2
+      })
+    })
+  const rodY = Math.min(offsetY + height + 0.1, wall.height - 0.04)
+
   return (
     <group>
-      {windowConfigs.map((wc, i) => {
-        const wall = walls.find((w) => w.wallIndex === wc.wallIndex)
-        if (!wall) return null
-        return <WindowPane key={i} wall={wall} windowConfig={wc} />
-      })}
+      <group position={[cx, cy, z]}>
+        <Bar ghost={ghost} position={[0, height / 2 - FRAME / 2, 0]} size={[width, FRAME, 0.09]} />
+        <Bar ghost={ghost} position={[0, -height / 2 + FRAME / 2, 0]} size={[width, FRAME, 0.09]} />
+        <Bar ghost={ghost} position={[-width / 2 + FRAME / 2, 0, 0]} size={[FRAME, height, 0.09]} />
+        <Bar ghost={ghost} position={[width / 2 - FRAME / 2, 0, 0]} size={[FRAME, height, 0.09]} />
+        {Array.from({ length: columns - 1 }, (_, i) => (
+          <Bar
+            key={`c${i}`}
+            ghost={ghost}
+            position={[-width / 2 + ((i + 1) * width) / columns, 0, 0]}
+            size={[MUNTIN, height, 0.04]}
+          />
+        ))}
+        {Array.from({ length: rows - 1 }, (_, i) => (
+          <Bar
+            key={`r${i}`}
+            ghost={ghost}
+            position={[0, -height / 2 + ((i + 1) * height) / rows, 0]}
+            size={[width, MUNTIN, 0.04]}
+          />
+        ))}
+        {/* Glass never casts a shadow: that is where the sun comes in */}
+        <mesh>
+          <planeGeometry args={[width, height]} />
+          <meshStandardMaterial
+            color="#cfe4ee"
+            transparent
+            opacity={0.16}
+            roughness={0.05}
+            metalness={0.1}
+            side={THREE.DoubleSide}
+            depthWrite={false}
+          />
+        </mesh>
+      </group>
+
+      {!ghost && curtains.length > 0 && (
+        <group>
+          {curtains.map((x) => (
+            <Curtain key={x} x={x} height={rodY - 0.03} />
+          ))}
+          <mesh position={[cx, rodY, -0.09]} rotation={[0, 0, Math.PI / 2]} castShadow>
+            <cylinderGeometry args={[0.014, 0.014, width + CURTAIN_WIDTH * 2, 10]} />
+            <meshStandardMaterial color="#b08d57" roughness={0.35} metalness={0.8} />
+          </mesh>
+        </group>
+      )}
     </group>
   )
 }

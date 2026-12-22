@@ -1,11 +1,11 @@
 import { useState, useCallback, useRef, useEffect } from 'react'
 
 const SNAP_ANGLE = Math.PI / 2 // 90 degrees
-const LERP_SPEED = 8
-const MIN_ZOOM = 2
-const MAX_ZOOM = 20
+const MIN_ZOOM = 0.5
+const MAX_ZOOM = 4
+const ZOOM_STEP = 1.08
 
-export default function useIsometricControls(initialZoom = 8) {
+export default function useIsometricControls(initialZoom = 1) {
   const [angle, setAngle] = useState(Math.PI / 4) // start at 45deg for nice isometric
   const [targetAngle, setTargetAngle] = useState(Math.PI / 4)
   const [zoom, setZoom] = useState(initialZoom)
@@ -66,10 +66,10 @@ export default function useIsometricControls(initialZoom = 8) {
     setTimeout(() => setIsDragging(false), 50)
   }, [])
 
-  // Scroll to zoom
+  // Scroll to zoom (1 = room fits the viewport)
   const handleWheel = useCallback((e) => {
     e.stopPropagation()
-    setZoom((prev) => Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, prev + (e.deltaY > 0 ? 0.5 : -0.5))))
+    setZoom((prev) => Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, prev * (e.deltaY > 0 ? 1 / ZOOM_STEP : ZOOM_STEP))))
   }, [])
 
   return {

@@ -4,7 +4,7 @@
  * for the Sun Map page.
  */
 
-import { mapAltitudeToIntensity, mapAltitudeToColor, SunPosition } from './sun-calc-utils'
+import { mapAltitudeToIntensity, SunPosition } from './sun-calc-utils'
 
 // ─── Map constants ────────────────────────────────────────────────────────────
 
@@ -236,7 +236,8 @@ export function addMapLayers(map: any, sunPos: SunPosition, customBuildings: Cus
         type: 'fill-extrusion',
         minzoom: 13,
         paint: {
-          'fill-extrusion-color': '#aaaaaa',
+          'fill-extrusion-color': getBuildingColorExpression(sunPos.altitude),
+          'fill-extrusion-vertical-gradient': true,
           'fill-extrusion-height': [
             'coalesce',
             ['get', 'render_height'],
@@ -244,7 +245,7 @@ export function addMapLayers(map: any, sunPos: SunPosition, customBuildings: Cus
             10,
           ],
           'fill-extrusion-base': ['coalesce', ['get', 'render_min_height'], 0],
-          'fill-extrusion-opacity': 0.75,
+          'fill-extrusion-opacity': 0.92,
         },
       },
       labelLayerId
@@ -291,7 +292,8 @@ export function addMapLayers(map: any, sunPos: SunPosition, customBuildings: Cus
         'fill-extrusion-color': ['get', 'color'],
         'fill-extrusion-height': ['get', 'height'],
         'fill-extrusion-base': 0,
-        'fill-extrusion-opacity': 0.8,
+        'fill-extrusion-vertical-gradient': true,
+        'fill-extrusion-opacity': 0.92,
       },
     })
   }
@@ -370,6 +372,75 @@ export function addMapLayers(map: any, sunPos: SunPosition, customBuildings: Cus
   }
 }
 
+// ─── Colors by sun altitude ───────────────────────────────────────────────────
+
+type ColorStop = [altitude: number, color: string]
+
+const SKY_STOPS: ColorStop[] = [
+  [-12, '#0b1024'],
+  [-6, '#1c2348'],
+  [0, '#5b6c9e'],
+  [10, '#6fa3d8'],
+  [30, '#5f9fe0'],
+]
+const HORIZON_STOPS: ColorStop[] = [
+  [-12, '#141a30'],
+  [-6, '#4a3f5c'],
+  [0, '#ee9a62'],
+  [10, '#f3d3ac'],
+  [30, '#dfeaf3'],
+]
+const SUNLIGHT_STOPS: ColorStop[] = [
+  [-12, '#5d6a9c'],
+  [-4, '#8f86a8'],
+  [2, '#ffb98a'],
+  [12, '#ffe0bd'],
+  [30, '#ffffff'],
+]
+const LOW_BUILDING_STOPS: ColorStop[] = [
+  [-6, '#3a3c4c'],
+  [0, '#94806f'],
+  [10, '#dcc3a6'],
+  [25, '#d9d2c6'],
+]
+const TALL_BUILDING_STOPS: ColorStop[] = [
+  [-6, '#474b60'],
+  [0, '#a08f86'],
+  [10, '#e6d3bd'],
+  [25, '#e6e6e4'],
+]
+
+/** Piecewise-linear color between altitude stops, so nothing jumps as time plays. */
+export function interpolateStops(stops: ColorStop[], altitude: number): string {
+  if (altitude <= stops[0][0]) return stops[0][1]
+  for (let i = 1; i < stops.length; i++) {
+    const [a1, c1] = stops[i]
+    if (altitude > a1) continue
+    const [a0, c0] = stops[i - 1]
+    const t = (altitude - a0) / (a1 - a0)
+    const channel = (offset: number) => {
+      const v0 = parseInt(c0.slice(offset, offset + 2), 16)
+      const v1 = parseInt(c1.slice(offset, offset + 2), 16)
+      return Math.round(v0 + (v1 - v0) * t).toString(16).padStart(2, '0')
+    }
+    return `#${channel(1)}${channel(3)}${channel(5)}`
+  }
+  return stops[stops.length - 1][1]
+}
+
+/** Low buildings look like masonry, tall ones lighter, like concrete and glass. */
+function getBuildingColorExpression(altitude: number) {
+  return [
+    'interpolate',
+    ['linear'],
+    ['coalesce', ['get', 'render_height'], ['get', 'height'], 10],
+    4,
+    interpolateStops(LOW_BUILDING_STOPS, altitude),
+    60,
+    interpolateStops(TALL_BUILDING_STOPS, altitude),
+  ]
+}
+
 // ─── Sun lighting update ──────────────────────────────────────────────────────
 
 export function updateSunLighting(map: any, sunPos: SunPosition) {
@@ -377,7 +448,7 @@ export function updateSunLighting(map: any, sunPos: SunPosition) {
 
   const { azimuth, altitude } = sunPos
   const intensity = mapAltitudeToIntensity(altitude)
-  const color = mapAltitudeToColor(altitude)
+  const color = interpolateStops(SUNLIGHT_STOPS, altitude)
 
   map.setLight({
     anchor: 'map',
@@ -386,28 +457,29 @@ export function updateSunLighting(map: any, sunPos: SunPosition) {
     intensity: intensity,
   })
 
-  let buildingColor: string, buildingOpacity: number
-  if (altitude < -6) {
-    buildingColor = '#333344'
-    buildingOpacity = 0.6
-  } else if (altitude < 0) {
-    buildingColor = '#665544'
-    buildingOpacity = 0.65
-  } else if (altitude < 10) {
-    buildingColor = '#cc9966'
-    buildingOpacity = 0.75
-  } else {
-    buildingColor = '#aaaaaa'
-    buildingOpacity = 0.75
-  }
-
   if (map.getLayer('3d-buildings')) {
-    map.setPaintProperty('3d-buildings', 'fill-extrusion-color', buildingColor)
-    map.setPaintProperty('3d-buildings', 'fill-extrusion-opacity', buildingOpacity)
+    map.setPaintProperty(
+      '3d-buildings',
+      'fill-extrusion-color',
+      getBuildingColorExpression(altitude)
+    )
   }
 
-  if (map.getLayer('custom-buildings-3d')) {
-    map.setPaintProperty('custom-buildings-3d', 'fill-extrusion-opacity', buildingOpacity)
+  // Shadows soften near the horizon, when most of the light comes from the sky
+  if (map.getLayer('ground-shadows-fill')) {
+    const strength = Math.max(0, Math.min(1, altitude / 25))
+    map.setPaintProperty('ground-shadows-fill', 'fill-extrusion-opacity', 0.18 + strength * 0.24)
+  }
+
+  if (typeof map.setSky === 'function') {
+    map.setSky({
+      'sky-color': interpolateStops(SKY_STOPS, altitude),
+      'horizon-color': interpolateStops(HORIZON_STOPS, altitude),
+      'fog-color': interpolateStops(HORIZON_STOPS, altitude),
+      'sky-horizon-blend': 0.7,
+      'horizon-fog-blend': 0.6,
+      'fog-ground-blend': 0.75,
+    })
   }
 }
 
